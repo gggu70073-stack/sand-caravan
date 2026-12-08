@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>قافلة الرمال</title>
+<meta name="claude:search" content="لعبة بقاء واقعية في الصحراء تُلعب باللمس. تقود قافلة جمال بلا خريطة نحو واحة مجهولة، وتدير الماء والطعام والحرارة وتتخذ قرارات صعبة. تشبه ألعاب البقاء النصية والاستراتيجية، بألوان رملية دافئة.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#1a1410;--panel:rgba(22,15,8,.78);--tx:#f6ecd8;--ac:#ffd166;--bd:#c9a05a;--btn:#4a3720;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1410;--panel:rgba(22,15,8,.78);--tx:#f6ecd8}}
+:root[data-theme="dark"]{--bg:#1a1410;--panel:rgba(22,15,8,.78);--tx:#f6ecd8}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#hud{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;padding:6px;pointer-events:none}
+.p{background:var(--panel);border-radius:10px;padding:6px 8px;font-size:12px;line-height:1.5}
+#bars{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;margin-bottom:4px}
+.b{position:relative;height:16px;background:rgba(0,0,0,.5);border-radius:4px;overflow:hidden}
+.b i{position:absolute;inset:0 auto 0 0;display:block;width:50%}
+.b span{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 5px;font-size:11px}
+#note{color:#ffe3a3;font-size:11px;margin-top:3px}
+#toast{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 176px);display:flex;flex-direction:column;gap:4px;pointer-events:none}
+#toast div{background:var(--panel);border-radius:8px;padding:5px 9px;font-size:13px}
+#ctl{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);padding:8px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{font:inherit;color:var(--tx);background:var(--btn);border:1px solid var(--bd);border-radius:12px;padding:12px 4px;font-size:14px;touch-action:none}
+button:active{filter:brightness(1.4)}
+button:disabled{opacity:.4}
+#steer{grid-column:span 4;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#steer button{font-size:26px;padding:16px}
+#md{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:14px;overflow:auto}
+#box{background:#21170d;border:2px solid var(--bd);border-radius:14px;padding:16px;max-width:520px;width:100%;max-height:92%;overflow:auto}
+#box h2{margin:0 0 8px;color:var(--ac);font-size:22px}
+#box p{margin:0 0 12px;line-height:1.7;font-size:16px}
+#box button{display:block;width:100%;margin-top:8px;text-align:start;padding:12px;font-size:15px}
+.l{color:#a8e6a0;font-size:14px;margin-bottom:10px;white-space:pre-line}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div class="p"><div id="bars"></div><div id="info"></div><div id="note"></div></div></div>
+<div id="toast"></div>
+<div id="ctl">
+<div id="steer"><button id="bl">◀</button><button id="br">▶</button></div>
+<button id="bs">السرعة</button><button id="bc">تخييم</button><button id="bq">رصد</button><button id="be">تفتيش</button>
+<button id="bw">سقي الجمال</button><button id="bf">تسريع ×4</button>
+</div>
+<div id="md"><div id="box"></div></div>
+<script>
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
+let W,H;const rs=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};addEventListener('resize',rs);rs();
+const TAU=Math.PI*2,rnd=(a,b)=>a+Math.random()*(b-a),cl=(v,a,b)=>Math.max(a,Math.min(b,v)),randn=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(TAU*Math.random());
+const DN=['الشمال','الشمال الشرقي','الشرق','الجنوب الشرقي','الجنوب','الجنوب الغربي','الغرب','الشمال الغربي'];
+const dn=d=>DN[Math.round((((d%360)+360)%360)/45)%8],mod=(a,n)=>((a%n)+n)%n;
+let S={mode:'title',msgs:[],seed:1,x:0,y:0,hd:0,dr:0,t:4,trail:[],disc:{},used:{}},held={l:0,r:0},ff=false,near=null;
+const o=(l,r)=>[l,r];
+const EV=[
+{id:'storm',t:'عاصفة رملية قادمة',x:'تتلوّن السماء بالأصفر وتهبّ ريح حارّة تحمل الرمل، ولا مأوى في الأنحاء.',c:'any',w:2,o:[
+o('الاحتماء بالجمال وانتظار مرورها (6 ساعات)',[[1,'ربطتم الجمال وتكوّمتم خلفها حتى مرّت العاصفة.',{h:6,k:-2,d:.12}]]),
+o('المواصلة رغم العاصفة',[[.45,'نجوتم بعد ساعات عصيبة، لكنكم لم تعودوا متأكدين من اتجاهكم.',{c:-8,k:-8,d:.5}],[.55,'ضاعت الرؤية وتفرّقت الجمال، وفقدتم جزءاً من المؤن وانحرفتم كثيراً.',{c:-15,k:-14,w:-10,f:-8,m:-10,d:1.2}]])]},
+{id:'lame',t:'جمل يعرج',x:'أحد الجمال بدأ يعرج وتباطأ مشيه بوضوح.',c:'any',w:1.5,o:[
+o('الراحة 6 ساعات وتضميد قدمه',[[1,'ارتاح الجمل وضُمّدت قدمه، لكن الوقت لا يعوَّض.',{h:6,k:8,m:-2}]]),
+o('نحره للاستفادة من لحمه',[[1,'قرار قاسٍ، لكن اللحم والسوائل ستفيدكم.',{h:2,ca:-1,f:40,w:8,m:-10}]]),
+o('المواصلة ببطء',[[.55,'تحمّل الجمل المسير لكنه أُنهك.',{k:-6}],[.45,'انهار الجمل ولم ينهض. استخرجتم منه ما أمكن.',{h:1,ca:-1,f:15,m:-12}]])]},
+{id:'mirage',t:'سراب',x:'في البعد بحيرة لامعة تتراقص على الأفق. قد تكون ماءً حقيقياً أو سراباً يستنزفكم.',c:'day',w:1.5,o:[
+o('التوجه نحوها',[[.12,'كانت بركة مطر حقيقية! قليلة لكنها نجدة.',{h:2,w:30,t:30,m:8}],[.88,'سراب. ضاع وقتكم وبعض الماء، وانحرفتم عن مساركم.',{h:3,w:-6,m:-10,d:.3}]]),
+o('تجاهلها ومواصلة المسير',[[1,'أشحتم بأنظاركم، لكن الفكرة بقيت تعذّب بعضكم.',{m:-3}]])]},
+{id:'sick',t:'ضربة شمس',x:'أحد الرجال يرتجف ويتصبب عرقاً.',c:'day',w:1,o:[
+o('ماء إضافي وراحة 4 ساعات',[[1,'تعافى جزئياً بعد الراحة والماء.',{h:4,w:-8,c:6}]]),
+o('حمله على جمل ومواصلة المسير',[[.75,'تحمّل الرحلة بصعوبة.',{c:-10,m:-4}],[.25,'ساءت حالته سريعاً ولم يصمد. دفنتموه في الرمل.',{cr:-1,m:-18}]])]},
+{id:'strang',t:'قافلة غريبة',x:'قافلة أخرى تظهر بين الكثبان ورجالها يراقبونكم بحذر.',c:'day',w:1.2,o:[
+o('مبادلة الماء بالطعام',[[1,'تمت المبادلة بعد مساومة طويلة.',{h:1,w:-15,f:25,m:3}]]),
+o('سؤالهم عن الطريق مقابل 10 لترات',[[1,'أشار شيخهم بيده وتحدث عن النجوم والمسافات.',{h:1,w:-10,hint:2}]]),
+o('الابتعاد بحذر',[[.85,'ابتعدتم دون مشاكل.',{}],[.15,'لاحقكم بعضهم وسلبوا جزءاً من مؤنكم.',{w:-20,f:-15,m:-10}]])]},
+{id:'snake',t:'ثعبان في الظلام',x:'ثعبان يعبر الطريق قرب الجمال في عتمة الليل.',c:'night',w:1,o:[
+o('التوقف وتفتيش الطريق بالمشاعل',[[1,'أبعدتم الثعبان بلا خسائر.',{h:1,m:1}]]),
+o('المواصلة بسرعة',[[.6,'عبرتم دون حادث.',{}],[.4,'لُدغ أحد الجمال.',{k:-14,m:-4}]])]},
+{id:'jack',t:'عواء في الليل',x:'ضباع تتبعكم وقد شمّت رائحة المؤن.',c:'night',w:.9,o:[
+o('إشعال النار والحراسة ساعتين',[[1,'ابتعدت الضباع وبقيت المؤن سليمة.',{h:2,m:2}]]),
+o('تجاهلها',[[.5,'لم تجرؤ على الاقتراب.',{}],[.5,'هاجمت الحمولة ومزّقت أكياس الطعام.',{f:-14,m:-5}]])]},
+{id:'arg',t:'شجار على الماء',x:'نشب شجار بين رجلين حول من يشرب أكثر، والتوتر يشتعل.',c:'any',w:1,o:[
+o('توزيع متساوٍ ونظام للحصص',[[1,'هدأ الجميع ورأوا فيك قائداً عادلاً.',{h:1,m:8,w:-3}]]),
+o('الصرامة والتهديد',[[.6,'انصاعوا خوفاً.',{m:-3}],[.4,'أحدهم ترك القافلة غاضباً وأخذ معه نصيباً.',{cr:-1,w:-12,f:-6,m:-12}]])]}];
+const FE={
+well:['بئر','بئر قديمة محفورة بالحجارة. قد تحمل ماءً ينقذكم... أو ماءً يقتلكم.',[
+o('الشرب وملء القرب فوراً',[[.6,'ماء عذب! ارتوى الجميع والجمال.',{h:1.5,w:80,t:100,m:12}],[.2,'الماء مالح ومرّ، فمرضتم.',{h:1.5,w:25,c:-14,m:-8}],[.2,'البئر جافة تماماً.',{h:1,m:-10}]]),
+o('اختبار الماء بجمل أولاً (ساعتان)',[[.6,'الجمل شرب ولم يتأثر. الماء صالح.',{h:3.5,w:80,t:100,m:10}],[.2,'رفض الجمل الشرب. نجوتم من ماء فاسد.',{h:3,m:-4}],[.2,'البئر جافة.',{h:3,m:-10}]])]],
+bones:['بقايا مسافرين','هياكل بشرية وجمل نافق بجوار كيس جلدي مدفون في الرمل.',[
+o('تفتيش الأمتعة',[[.4,'وجدتم قِرَباً فيها ماء وبعض التمر.',{h:1,w:14,f:5}],[.3,'لا شيء سوى الغبار والمرارة.',{h:1,m:-6}],[.3,'رائحة الموت أصابت بعضكم بالمرض.',{h:1,c:-10,m:-8}]]),
+o('المرور بصمت',[[1,'مررتم وفي صدوركم ما فيها.',{m:-3}]])]],
+camp:['مخيم مهجور','رماد نار وخيمة ممزقة. غادره أصحابه على عجل.',[
+o('البحث عن مؤن',[[.5,'عثرتم على مخزن صغير مدفون.',{h:1,w:15,f:15,m:4}],[.25,'لدغ عقرب أحد الرجال.',{h:1,c:-12}],[.25,'لا شيء.',{h:1,m:-3}]]),
+o('الاستراحة في الظل ساعتين',[[1,'ارتحتم في ظل الخيمة المهترئة.',{h:2,c:6,k:4,m:5}]])]],
+rock:['صخرة ظليلة','صخرة ضخمة تلقي بظل بارد. مكان مثالي للاستراحة.',[
+o('الاستراحة 4 ساعات',[[1,'استعادت القافلة بعض قواها.',{h:4,c:10,k:8,m:6}]]),
+o('المتابعة',[[1,'تجاوزتم الصخرة.',{}]])]],
+ruins:['أطلال قديمة','جدران منهارة لمدينة منسية ونقوش بالية على الحجارة.',[
+o('استكشاف الأطلال',[[.25,'وجدتم خزاناً قديماً فيه ماء!',{h:2,w:45,t:40,m:8}],[.2,'نقش يصف طريق الواحة!',{h:2,hint:1,m:6}],[.2,'انهار جدار على أحد الرجال.',{h:2,c:-15,m:-5}],[.35,'لا شيء سوى الصمت.',{h:2,m:-4}]]),
+o('تجاوزها',[[1,'تركتموها لأشباحها.',{}]])]]};
+const MUT={id:'mut',t:'تمرّد',x:'الرجال منهكون ويرفضون المسير ويطالبون بالعودة.',o:[
+o('الوعد بالراحة والتقنين العادل',[[1,'هدأت النفوس بعد راحة طويلة.',{h:8,m:18,c:6}]]),
+o('فرض الاستمرار بالقوة',[[.5,'خضعوا على مضض.',{m:4}],[.5,'انسحب بعضهم ليلاً ومعهم مؤن.',{cr:-1,w:-15,f:-8,m:-5}]])]};
+const LB={w:['الماء','لتر'],f:['الطعام','كغ'],c:['صحة الطاقم','%'],k:['صحة الجمال','%'],t:['ارتواء الجمال','%'],m:['المعنويات','%'],cr:['الطاقم',''],ca:['الجمال','']};
+const KN={well:'بئر',bones:'بقايا مسافرين',camp:'مخيم مهجور',rock:'صخرة ظليلة',ruins:'أطلال'};
+function h2(x,y,s){let n=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,2246822519)+S.seed)|0;n=Math.imul(n^(n>>>13),1274126177);n^=n>>>16;return(n>>>0)/4294967296}
+function newGame(){
+const a=rnd(0,TAU),du=rnd(24000,30000);
+S={mode:'play',seed:Math.random()*2147483647|0,x:0,y:0,hd:rnd(0,TAU),dr:0,db:rnd(-.012,.012),sp:1,camp:false,t:4,dist:0,water:140,food:70,crew:6,camels:5,ch:100,kh:100,kt:100,mo:80,disc:{},used:{},trail:[],lt:{x:0,y:0},cd:3,acc:0,mut:false,storm:0,ref:null,hint:'',msgs:[],dest:{x:Math.cos(a)*du,y:Math.sin(a)*du}};
+S.rumor='قال الدليل العجوز قبل موته: الواحة نحو '+dn(mod(a*180/Math.PI+90,360)+rnd(-18,18))+'، وتبعد قرابة '+Math.round(du/100*rnd(.8,1.2))+' كم.';
+hide();msg('بدأت الرحلة في ليل مظلم. ارصدوا النجوم (زر رصد) لمعرفة الاتجاه.',12)}
+const hod=()=>mod(S.t,24),night=()=>hod()>=19||hod()<5,temp=()=>31+14*Math.sin(TAU*(hod()-9)/24),vis=()=>night()?110:260;
+const spd=()=>(S.sp==2?450:300)*(.55+.45*S.kh/100)*(.6+.4*S.camels/5)*(.5+.5*S.ch/100);
+function msg(t,s=7){S.msgs.push({t,e:performance.now()+s*1000});if(S.msgs.length>4)S.msgs.shift()}
+function sim(dt,wk){
+const hot=Math.max(0,temp()-36);let wm=1+hot*.06;wm*=wk?(S.sp==2?1.25:1.1):.8;
+S.water-=S.crew*3*wm*dt/24;S.food-=S.crew*.8*dt/24;S.kt-=(8+hot*(wk?2:.6))*dt/24;
+if(wk&&hot>0){S.ch-=hot*.12*dt;S.kh-=hot*.1*dt}
+if(S.water<=0){S.water=0;S.ch-=5*dt;S.mo-=2*dt}
+if(S.food<=0){S.food=0;S.ch-=1.5*dt}
+if(S.kt<=0){S.kt=0;S.kh-=4*dt}
+if(!wk){if(S.water>0&&S.food>0){S.ch+=1.2*dt;S.mo+=.8*dt}if(S.kt>20)S.kh+=.8*dt}
+if(S.water<S.crew*6)S.mo-=.5*dt;if(S.ch<40)S.mo-=.4*dt;
+S.ch=cl(S.ch,0,100);S.kh=cl(S.kh,0,100);S.kt=cl(S.kt,0,100);S.mo=cl(S.mo,0,100);
+if(S.ch<=0&&S.crew>0){S.crew--;S.ch=55;S.mo=Math.max(0,S.mo-12);msg('توفي أحد أفراد القافلة...',10)}
+if(S.kh<=0&&S.camels>0){S.camels--;S.kh=60;S.mo=Math.max(0,S.mo-6);msg('نفق أحد الجمال.',8)}}
+function pass(h){const n=Math.max(1,Math.ceil(h/.5)),d=h/n;for(let i=0;i<n;i++){sim(d,false);S.t+=d}}
+function feat(cx,cy){if(h2(cx,cy,1)>.24)return null;const t=h2(cx,cy,4);return{k:t<.28?'well':t<.5?'bones':t<.7?'camp':t<.88?'rock':'ruins',x:(cx+h2(cx,cy,2))*600,y:(cy+h2(cx,cy,3))*600}}
+function chk(){const cx0=Math.floor(S.x/600),cy0=Math.floor(S.y/600);near=null;let best=1e9;
+for(let cx=cx0-1;cx<=cx0+1;cx++)for(let cy=cy0-1;cy<=cy0+1;cy++){const f=feat(cx,cy);if(!f)continue;const key=cx+','+cy,d=Math.hypot(S.x-f.x,S.y-f.y);
+if(d<=vis()&&!S.disc[key]){S.disc[key]=f;msg('لمحتم شيئاً في الأفق: '+KN[f.k],6)}
+if(S.disc[key]&&!S.used[key]&&d<80&&d<best){best=d;near=key}}}
+function sight(){let err;if(night())err=3;else if(hod()>=6.5&&hod()<=17.5)err=12;else return msg('الضوء لا يكفي للرصد الآن (فجر أو غروب).',5);
+S.hd+=S.dr;S.dr=0;const act=mod(S.hd*180/Math.PI+90,360);S.ref={c:act+rnd(-err,err),h:S.hd,t:S.t};
+msg('رصد '+(night()?'النجوم':'الشمس')+': القافلة تتجه نحو '+dn(S.ref.c)+' (≈'+Math.round(mod(S.ref.c,360))+'°) بخطأ ±'+err+'°.',10);pass(.25)}
+function hint(p){const dx=S.dest.x-S.x,dy=S.dest.y-S.y,e=p<=1?5:9,ke=p<=1?.1:.15,c=mod(Math.atan2(dy,dx)*180/Math.PI+90,360)+rnd(-e,e);
+S.hint='معلومة: الواحة نحو '+dn(c)+' (≈'+Math.round(mod(c,360))+'°) وتبعد قرابة '+Math.round(Math.hypot(dx,dy)/100*rnd(1-ke,1+ke))+' كم.'}
+function pickEv(){const p=EV.filter(e=>!(e.c=='night'&&!night())&&!(e.c=='day'&&night())),ws=p.map(e=>e.w*(e.id=='arg'&&S.mo<60?3:1));let r=Math.random()*ws.reduce((a,b)=>a+b,0);for(let i=0;i<p.length;i++){r-=ws[i];if(r<=0)return p[i]}return p[0]}
+function fx(f){const L=[];for(const k in f){const v=f[k];
+if(k=='h'){pass(v);L.push('الوقت: +'+v+' ساعة')}
+else if(k=='w'){S.water=cl(S.water+v,0,400)}else if(k=='f'){S.food=cl(S.food+v,0,300)}
+else if(k=='c'){S.ch=cl(S.ch+v,0,100)}else if(k=='k'){S.kh=cl(S.kh+v,0,100)}else if(k=='t'){S.kt=cl(S.kt+v,0,100)}else if(k=='m'){S.mo=cl(S.mo+v,0,100)}
+else if(k=='cr'){S.crew=Math.max(0,S.crew+v)}else if(k=='ca'){S.camels=Math.max(0,S.camels+v)}
+else if(k=='d'){S.dr+=rnd(-1,1)*v}else if(k=='hint'){hint(v);L.push('حصلتم على معلومة عن موقع الواحة.')}
+if(LB[k])L.push(LB[k][0]+': '+(v>=0?'+':'-')+Math.round(Math.abs(v))+' '+LB[k][1])}return L}
+function show(title,text,opts,lines){const b=$('box');b.innerHTML='';const h=document.createElement('h2');h.textContent=title;b.append(h);
+const p=document.createElement('p');p.textContent=text;b.append(p);
+if(lines&&lines.length){const l=document.createElement('div');l.className='l';l.textContent=lines.join('\n');b.append(l)}
+opts.forEach(([t,fn])=>{const x=document.createElement('button');x.textContent=t;x.onclick=fn;b.append(x)});$('md').style.display='flex'}
+const hide=()=>{$('md').style.display='none'};
+function startEv(e,opts){S.cur=e;S.mode='event';show(e.t,e.x,e.o.map((op,i)=>[(i+1)+' - '+op[0],()=>choose(i)]))}
+function choose(i){const oc=S.cur.o[i][1];let r=Math.random(),pk=oc[oc.length-1];for(const c of oc){r-=c[0];if(r<=0){pk=c;break}}
+const L=fx(pk[2]);if(S.cur.id=='storm')S.storm=4;S.mode='result';show('النتيجة',pk[1],[['متابعة',after]],L)}
+function after(){hide();S.mode='play';endchk()}
+function endchk(){if(S.crew<=0)fin(false,'هلك آخر أفراد القافلة في الصحراء. ابتلعت الرمال آثارهم.');else if(Math.hypot(S.x-S.dest.x,S.y-S.dest.y)<100)fin(true,'بعد رحلة مضنية بلا خريطة، لاحت النخيل والماء أمامكم. نجوتم.')}
+function fin(w,r){S.mode='end';const d=Math.floor(S.t/24)+1;show(w?'وصلتم الواحة!':'انتهت الرحلة',r+'\n\nالأيام: '+d+'  |  الناجون: '+S.crew+' من 6  |  الجمال: '+S.camels+'\nالماء المتبقي: '+Math.round(S.water)+' لتر  |  المسافة: '+(S.dist/100).toFixed(1)+' كم',[['العب من جديد',newGame]])}
+function interact(){if(!near)return;const f=S.disc[near],d=FE[f.k];S.used[near]=1;startEv({id:f.k,t:d[0],x:d[1],o:d[2]})}
+function upd(dt){if(S.mode!='play')return;
+S.hd+=(held.r-held.l)*1.2*dt;
+const dh=dt*.05*(ff?4:1),wk=S.sp>0&&!S.camp;
+if(wk){const st=spd()*dh,a=S.hd+S.dr;S.x+=Math.cos(a)*st;S.y+=Math.sin(a)*st;S.dist+=st;S.dr+=S.db*dh+randn()*.035*Math.sqrt(dh);
+if(Math.hypot(S.x-S.lt.x,S.y-S.lt.y)>45){S.trail.push([S.x,S.y]);S.lt={x:S.x,y:S.y};if(S.trail.length>300)S.trail.shift()}}
+sim(dh,wk);S.t+=dh;chk();
+if(wk){S.acc+=dh;while(S.acc>=1){S.acc-=1;S.cd-=1;if(S.cd<=0&&Math.random()<.08){S.cd=4;startEv(pickEv());break}}}
+if(S.mo>40)S.mut=false;
+if(S.mode=='play'&&S.mo<15&&!S.mut){S.mut=true;startEv(MUT)}
+if(S.mode=='play')endchk()}
+function w2s(px,py){const r=-Math.PI/2-(S.hd+S.dr),dx=px-S.x,dy=py-S.y,c=Math.cos(r),s=Math.sin(r);return[W/2+dx*c-dy*s,H*.6+dx*s+dy*c]}
+function draw(){
+if(S.mode=='title'){g.fillStyle='#1a1410';g.fillRect(0,0,W,H);return}
+const L=hod()>6&&hod()<18?.15+.85*Math.sin(Math.PI*(hod()-6)/12):.15,m=(a,b)=>Math.round(a+(b-a)*L);
+const R=m(26,222),G=m(28,186),B=m(48,117);g.fillStyle='rgb('+R+','+G+','+B+')';g.fillRect(0,0,W,H);
+const rad=Math.hypot(W,H)*.6+250,cs=280,x0=Math.floor((S.x-rad)/cs),x1=Math.floor((S.x+rad)/cs),y0=Math.floor((S.y-rad)/cs),y1=Math.floor((S.y+rad)/cs);
+const dk='rgb('+Math.round(R*.84)+','+Math.round(G*.84)+','+Math.round(B*.84)+')',lt='rgb('+Math.min(255,Math.round(R*1.1))+','+Math.min(255,Math.round(G*1.1))+','+Math.min(255,Math.round(B*1.1))+')';
+g.lineWidth=2.5;
+for(let cx=x0;cx<=x1;cx++)for(let cy=y0;cy<=y1;cy++){const r1=h2(cx,cy,11),r2=h2(cx,cy,12),r3=h2(cx,cy,13),cxw=(cx+r1)*cs,cyw=(cy+r2)*cs,an=-.45+(r3-.5)*.4,dx=Math.cos(an),dy=Math.sin(an),nx=-dy,ny=dx,ln=90+r1*120;
+for(const pass2 of[0,1]){g.strokeStyle=pass2?lt:dk;g.beginPath();for(let i=-2;i<=2;i++){const tt=i/2,of=Math.sin(tt*Math.PI)*16*(r2-.3)+(pass2?5:0),p=w2s(cxw+dx*tt*ln+nx*of,cyw+dy*tt*ln+ny*of);i==-2?g.moveTo(p[0],p[1]):g.lineTo(p[0],p[1])}g.stroke()}}
+g.fillStyle='rgba(90,68,38,.55)';for(const t of S.trail){if(Math.hypot(t[0]-S.x,t[1]-S.y)<rad){const p=w2s(t[0],t[1]);g.beginPath();g.arc(p[0],p[1],2.5,0,TAU);g.fill()}}
+for(const k in S.disc){const f=S.disc[k];if(Math.hypot(f.x-S.x,f.y-S.y)>rad)continue;const p=w2s(f.x,f.y),u=S.used[k]?.5:1;g.globalAlpha=u;
+if(f.k=='well'){g.fillStyle='#5a4c40';g.beginPath();g.arc(p[0],p[1],14,0,TAU);g.fill();g.fillStyle='#3373b3';g.beginPath();g.arc(p[0],p[1],9,0,TAU);g.fill()}
+else if(f.k=='bones'){g.strokeStyle='#f2eed9';g.lineWidth=3;g.beginPath();g.moveTo(p[0]-10,p[1]-4);g.lineTo(p[0]+10,p[1]+4);g.moveTo(p[0]-10,p[1]+4);g.lineTo(p[0]+10,p[1]-4);g.stroke();g.beginPath();g.arc(p[0],p[1]-10,5,0,TAU);g.fillStyle='#f2eed9';g.fill()}
+else if(f.k=='camp'){g.fillStyle='#734d33';g.beginPath();g.moveTo(p[0]-14,p[1]+10);g.lineTo(p[0]+14,p[1]+10);g.lineTo(p[0],p[1]-14);g.fill()}
+else if(f.k=='rock'){g.fillStyle='#666158';g.beginPath();g.moveTo(p[0]-16,p[1]+10);g.lineTo(p[0]-8,p[1]-10);g.lineTo(p[0]+8,p[1]-12);g.lineTo(p[0]+16,p[1]+10);g.fill()}
+else{g.fillStyle='#807366';g.fillRect(p[0]-14,p[1]-10,10,20);g.fillRect(p[0]+4,p[1]-4,10,14)}
+g.fillStyle='#fff';g.font='13px system-ui';g.textAlign='center';g.fillText(KN[f.k],p[0],p[1]+30);g.globalAlpha=1}
+const dd=Math.hypot(S.x-S.dest.x,S.y-S.dest.y);
+if(dd<vis()*1.8){const p=w2s(S.dest.x,S.dest.y);g.fillStyle='#33733f';g.beginPath();g.arc(p[0],p[1],46,0,TAU);g.fill();g.fillStyle='#4090cc';g.beginPath();g.arc(p[0],p[1],24,0,TAU);g.fill();g.fillStyle='#26991f';for(let a=0;a<5;a++){g.beginPath();g.arc(p[0]+Math.cos(a*1.3)*34,p[1]+Math.sin(a*1.3)*34,9,0,TAU);g.fill()}}
+const cx=W/2,cy=H*.6;
+for(let i=0;i<S.camels;i++){g.fillStyle='#6b4729';g.beginPath();g.arc(cx,cy+i*28,9,0,TAU);g.fill();g.fillStyle='#805933';g.beginPath();g.arc(cx,cy+i*28-10,5,0,TAU);g.fill()}
+g.fillStyle='#ebe6d9';for(let j=0;j<S.crew;j++){g.beginPath();g.arc(cx+(j%2?18:-18),cy+Math.floor(j/2)*38+8,4,0,TAU);g.fill()}
+if(S.storm>0){const a=Math.min(1,S.storm/2);g.fillStyle='rgba(204,153,89,'+.6*a+')';g.fillRect(0,0,W,H);g.strokeStyle='rgba(242,217,153,'+.5*a+')';g.lineWidth=2;for(let i=0;i<40;i++){const x=Math.random()*W,y=Math.random()*H;g.beginPath();g.moveTo(x,y);g.lineTo(x+90,y+10);g.stroke()}}}
+const BR=[['الماء',s=>s.water/140,s=>Math.round(s.water)+' لتر'],['الطعام',s=>s.food/70,s=>Math.round(s.food)+' كغ'],['صحة الطاقم',s=>s.ch/100,s=>Math.round(s.ch)+'%'],['صحة الجمال',s=>s.kh/100,s=>Math.round(s.kh)+'%'],['ارتواء الجمال',s=>s.kt/100,s=>Math.round(s.kt)+'%'],['المعنويات',s=>s.mo/100,s=>Math.round(s.mo)+'%']];
+BR.forEach(b=>{const d=document.createElement('div');d.className='b';d.innerHTML='<i></i><span><b>'+b[0]+'</b><em></em></span>';$('bars').append(d);b.push(d)});
+function hud(){if(S.mode=='title')return;
+BR.forEach(b=>{const r=cl(b[1](S),0,1);b[3].firstChild.style.width=r*100+'%';b[3].firstChild.style.background='hsl('+Math.round(r*115)+',65%,40%)';b[3].querySelector('em').textContent=b[2](S)});
+const h=hod(),hh=Math.floor(h),mm=Math.floor((h-hh)*60),sp=S.camp?'تخييم':['متوقفة','بطيئة','عادية'][S.sp];
+let cp='الاتجاه: مجهول (اضغط رصد)';if(S.ref){const e=mod(S.ref.c+(S.hd-S.ref.h)*180/Math.PI,360);cp='الاتجاه: '+dn(e)+' ('+Math.round(e)+'°) - قبل '+Math.floor(S.t-S.ref.t)+' س'}
+$('info').textContent='اليوم '+(Math.floor(S.t/24)+1)+' - '+String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0')+' - '+Math.round(temp())+'°م - طاقم '+S.crew+' - جمال '+S.camels+' - '+(S.dist/100).toFixed(1)+' كم - '+sp+' | '+cp;
+$('note').textContent=S.rumor+(S.hint?' '+S.hint:'');
+const now=performance.now();S.msgs=S.msgs.filter(m=>m.e>now);$('toast').innerHTML='';S.msgs.forEach(m=>{const d=document.createElement('div');d.textContent=m.t;$('toast').append(d)});
+$('be').disabled=!near;$('be').textContent=near?'تفتيش: '+KN[S.disc[near].k]:'تفتيش';$('bc').textContent=S.camp?'متابعة':'تخييم';$('bf').textContent=ff?'عادي ×1':'تسريع ×4';$('bs').textContent='السرعة: '+['0','1','2'][S.sp]}
+const hold=(id,k)=>{const e=$(id);['pointerdown'].forEach(v=>e.addEventListener(v,ev=>{ev.preventDefault();held[k]=1}));['pointerup','pointerleave','pointercancel'].forEach(v=>e.addEventListener(v,()=>held[k]=0))};
+hold('bl','l');hold('br','r');
+const play=f=>()=>{if(S.mode=='play')f()};
+$('bs').onclick=play(()=>{S.sp=(S.sp+1)%3;if(S.sp==0)S.camp=false;else S.camp=false});
+$('bc').onclick=play(()=>{S.camp=!S.camp;if(!S.camp&&S.sp==0)S.sp=1;msg(S.camp?'نصبتم الخيام وبدأتم الاستراحة.':'تابعتم المسير.',4)});
+$('bq').onclick=play(sight);$('be').onclick=play(interact);
+$('bw').onclick=play(()=>{if(S.water<20)return msg('لا يكفي الماء لسقي الجمال.',4);S.water-=20;S.kt=Math.min(100,S.kt+45);msg('سقيتم الجمال 20 لتراً.',4)});
+$('bf').onclick=()=>{ff=!ff};
+addEventListener('keydown',e=>{if(e.key=='ArrowLeft'||e.key=='a')held.l=1;if(e.key=='ArrowRight'||e.key=='d')held.r=1});
+addEventListener('keyup',e=>{if(e.key=='ArrowLeft'||e.key=='a')held.l=0;if(e.key=='ArrowRight'||e.key=='d')held.r=0});
+let last=performance.now();
+function loop(n){const dt=Math.min(.1,(n-last)/1000);last=n;upd(dt);draw();hud();requestAnimationFrame(loop)}
+show('قافلة الرمال','فقدتم دليلكم العجوز في عاصفة رملية وضاعت معه الخريطة. تقودون ستة رجال وخمسة جمال عبر صحراء لا ترحم نحو واحة لا تعرفون موضعها بدقة. لا خريطة ولا بوصلة. الشاشة تدور مع اتجاه سيركم، فلن تعرفوا الشمال إلا برصد الشمس أو النجوم. المسير وقت الظهيرة قاتل، فاستغلوا الليل وارتاحوا نهاراً.',[['ابدأ الرحلة',newGame]]);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
