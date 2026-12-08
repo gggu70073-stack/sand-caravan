@@ -1,2 +1,1 @@
-# sand-caravan
-لعبة الحال
+# sand
